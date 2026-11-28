@@ -1626,6 +1626,14 @@
     let dbRef = null;
     let isCloudSyncActive = false;
 
+    function getLocalTodayDate() {
+      const now = new Date();
+      const yyyy = now.getFullYear();
+      const mm = String(now.getMonth() + 1).padStart(2, "0");
+      const dd = String(now.getDate()).padStart(2, "0");
+      return `${yyyy}-${mm}-${dd}`;
+    }
+
     function toArraySafe(val) {
       if (!val) return [];
       if (Array.isArray(val)) return val.filter(item => item !== null && item !== undefined);
@@ -1771,12 +1779,12 @@
       if (!raw || typeof raw !== "object") return;
       const savedPins = raw.pins || appState.pins || JSON.parse(localStorage.getItem(PINS_KEY) || '{"SP":"1234","PARTNER":"5678"}');
       const savedNames = raw.profileNames || appState.profileNames || JSON.parse(localStorage.getItem(PROFILE_NAMES_KEY) || '{"SP":"S&P (Bhooma Prathap)","PARTNER":"Business Partner / Friend"}');
-      const realToday = new Date().toISOString().split("T")[0];
+      const realToday = getLocalTodayDate();
       appState = {
         pins: savedPins,
         profileNames: savedNames,
         currentUser: raw.currentUser || appState.currentUser || "SP",
-        operatingDate: raw.operatingDate || realToday,
+        operatingDate: realToday,
         loans: toArraySafe(raw.loans).map(l => ({
           ...l,
           principal: toNum(l.principal),
@@ -1806,19 +1814,15 @@
         console.error("Storage parse error:", e);
       }
 
-      // Auto-fetch today's real date if operatingDate is not set or if we want it current on fresh day open
-      const realToday = new Date().toISOString().split("T")[0];
-      if (!appState.operatingDate || appState.operatingDate < realToday) {
-        // Optional: you can set it to realToday or keep stored. Let's set operatingDate to realToday automatically if it was an older day, or always sync to today if preferred.
-        // Actually, let's set appState.operatingDate = realToday so it always fetches today's date automatically upon opening!
-        appState.operatingDate = realToday;
-      }
+      // Always auto-sync operatingDate to today's local date on load
+      appState.operatingDate = getLocalTodayDate();
 
       if (isCloudSyncActive && dbRef) {
         dbRef.on("value", (snapshot) => {
           const cloudData = snapshot.val();
           if (cloudData) {
             normalizeState(cloudData);
+            appState.operatingDate = getLocalTodayDate();
             localStorage.setItem(PINS_KEY, JSON.stringify(appState.pins));
             localStorage.setItem(PROFILE_NAMES_KEY, JSON.stringify(appState.profileNames));
             localStorage.setItem(PIN_KEY, getMasterPin());
@@ -3480,6 +3484,7 @@
           const cloudData = snapshot.val();
           if (cloudData) {
             normalizeState(cloudData);
+            appState.operatingDate = getLocalTodayDate();
             localStorage.setItem(PINS_KEY, JSON.stringify(appState.pins));
             localStorage.setItem(PROFILE_NAMES_KEY, JSON.stringify(appState.profileNames));
             localStorage.setItem(PIN_KEY, getMasterPin());
