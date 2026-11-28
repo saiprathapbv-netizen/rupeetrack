@@ -3971,7 +3971,12 @@ document.addEventListener("DOMContentLoaded", () => {
         const correctPin = getProfilePin(activeProfile);
 
         if (input === correctPin) {
+          const freshToday = getLocalTodayDate();
           appState.currentUser = activeProfile;
+          appState.operatingDate = freshToday;
+          const opInputEl = document.getElementById("operatingDateInput");
+          if (opInputEl) opInputEl.value = freshToday;
+          saveState();
           lockScreen.classList.add("hidden");
           appContainer.classList.remove("hidden");
           forceFullSyncAndReloadTheme();
