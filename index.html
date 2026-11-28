@@ -2183,7 +2183,11 @@
         });
       });
 
-      events.sort((a, b) => new Date(a.date) - new Date(b.date));
+      events.forEach((ev, idx) => { ev._order = idx; });
+      events.sort((a, b) => {
+        const diff = new Date(a.date) - new Date(b.date);
+        return diff !== 0 ? diff : a._order - b._order;
+      });
 
       let running = 0;
       events.forEach(ev => {
@@ -2459,7 +2463,30 @@
       priorityContainer.innerHTML = "";
 
       if (priorityLoans.length === 0) {
-        priorityContainer.innerHTML = `<div class="p-4 bg-slate-100 dark:bg-slate-900/40 rounded-2xl text-center text-slate-500 text-xs">✓ All active borrower accounts are paced on track or prepaid in advance.</div>`;
+        const openLoans = getActiveUserLoans()
+          .map(loan => ({ loan, fin: getLoanFinancials(loan) }))
+          .filter(x => !x.fin.isSettled && x.fin.remainingDue > 0);
+
+        if (openLoans.length === 0) {
+          priorityContainer.innerHTML = `<div class="p-4 bg-slate-100 dark:bg-slate-900/40 rounded-2xl text-center text-slate-500 text-xs">✓ No pending dues right now.</div>`;
+        } else {
+          priorityContainer.innerHTML = `<div class="p-2.5 bg-emerald-500/10 dark:bg-emerald-500/10 rounded-2xl border border-emerald-500/20 text-[11px] text-emerald-700 dark:text-emerald-300 mb-1.5">✓ No overdue arrears past grace. Active pending balances:</div>`;
+          openLoans.forEach(item => {
+            const row = document.createElement("div");
+            row.className = "p-2.5 bg-slate-50 dark:bg-slate-900/70 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center justify-between";
+            row.innerHTML = `
+              <div>
+                <button type="button" class="btn-open-borrower text-left font-bold text-slate-900 dark:text-slate-200 hover:text-emerald-600 dark:hover:text-emerald-400 underline decoration-dotted underline-offset-2 block text-xs" data-borrower="${item.loan.borrower}">${item.loan.borrower}</button>
+                <span class="text-[10px] text-slate-500 font-mono">${item.loan.id} • Bal Due: ${formatCurrency(item.fin.remainingDue)}</span>
+              </div>
+              <div class="text-right">
+                <span class="font-bold text-amber-600 dark:text-amber-400 block text-xs">${formatCurrency(item.fin.remainingDue)}</span>
+                <button class="btn-quick-repay text-[10px] text-teal-600 dark:text-teal-400 hover:underline font-bold" data-id="${item.loan.id}">+ Collect</button>
+              </div>
+            `;
+            priorityContainer.appendChild(row);
+          });
+        }
       } else {
         priorityLoans.sort((a, b) => b.fin.velocityAmount - a.fin.velocityAmount);
         priorityLoans.forEach(item => {
@@ -3872,7 +3899,11 @@
           outflow: 0
         });
       });
-      events.sort((a, b) => new Date(a.date) - new Date(b.date));
+      events.forEach((ev, idx) => { ev._order = idx; });
+      events.sort((a, b) => {
+        const diff = new Date(a.date) - new Date(b.date);
+        return diff !== 0 ? diff : a._order - b._order;
+      });
 
       let running = 0;
       events.forEach(ev => {
