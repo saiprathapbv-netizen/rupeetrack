@@ -7,6 +7,10 @@
   <script src="https://cdn.tailwindcss.com"></script>
   
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <!-- Firebase Realtime Database SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+
 
   <script>
     tailwind.config = {
@@ -77,7 +81,7 @@
       <div>
         <div class="flex items-center justify-center gap-2">
           <h2 class="text-xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">RupeeTrack <span class="text-emerald-600 dark:text-emerald-400">PRO</span></h2>
-          <span id="lockSyncStatus" class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">💻 Offline Ready</span>
+          <span id="lockSyncStatus" class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">⏳ Connecting...</span>
         </div>
         <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Weekly Lending & Cash OS (Cloud Auto-Sync)</p>
       </div>
@@ -112,7 +116,7 @@
             <div class="flex items-center gap-1.5">
               <span class="font-extrabold text-base sm:text-lg tracking-tight bg-gradient-to-r from-slate-900 via-emerald-700 to-teal-600 dark:from-slate-100 dark:via-emerald-100 dark:to-teal-300 bg-clip-text text-transparent">RupeeTrack</span>
               <span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 uppercase tracking-widest shadow-sm">PRO</span>
-              <span id="cloudSyncBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">💻 Local Storage</span>
+              <span id="cloudSyncBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">⏳ Connecting...</span>
               <span id="activeUserBadge" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30">👤 S&P</span>
             </div>
             <p class="text-[10px] text-slate-500 dark:text-slate-400 hidden sm:block">Weekly Collection OS (7d + 3d Grace = Due Day 10)</p>
@@ -1608,7 +1612,16 @@
     // Initialize saved theme immediately before paint
     applyTheme(localStorage.getItem(THEME_KEY) || "dark");
 
-    // Offline-First Local Storage Mode (Firebase disabled until final sync)
+    // CONFIGURED FIREBASE REALTIME DATABASE PROJECT
+    const firebaseConfig = {
+      apiKey: "AIzaSyCOL88PmYx_ayft-mUtQC0kcdGbEmBJ6Ng",
+      authDomain: "rupeetrack-709a1.firebaseapp.com",
+      databaseURL: "https://rupeetrack-709a1-default-rtdb.firebaseio.com",
+      projectId: "rupeetrack-709a1",
+      storageBucket: "rupeetrack-709a1.firebasestorage.app",
+      messagingSenderId: "1068606278913",
+      appId: "1:1068606278913:web:f8ad1d1aa345952f779f00"
+    };
 
     let dbRef = null;
     let isCloudSyncActive = false;
@@ -1665,8 +1678,23 @@
       applyBadge(lockBadge);
     }
 
-    isCloudSyncActive = false;
-    updateSyncStatusBadge("SYNCED", "💻 Local Storage");
+    try {
+      firebase.initializeApp(firebaseConfig);
+      const database = firebase.database();
+      dbRef = database.ref("rupeetrack_ledger");
+      isCloudSyncActive = true;
+
+      database.ref(".info/connected").on("value", (snap) => {
+        if (snap.val() === true) {
+          updateSyncStatusBadge("SYNCED", "☁️ Live Synced");
+        } else {
+          updateSyncStatusBadge("OFFLINE", "⚠️ Offline (Cached)");
+        }
+      });
+    } catch (err) {
+      console.warn("Firebase initialization error:", err);
+      updateSyncStatusBadge("OFFLINE", "⚠️ Local Only");
+    }
 
     let appState = {
       pins: JSON.parse(localStorage.getItem(PINS_KEY) || JSON.stringify({ SP: "1234", PARTNER: "5678" })),
@@ -1747,7 +1775,6 @@
       appState = {
         pins: savedPins,
         profileNames: savedNames,
-        profileNames: savedNames,
         currentUser: raw.currentUser || appState.currentUser || "SP",
         operatingDate: raw.operatingDate || realToday,
         loans: toArraySafe(raw.loans).map(l => ({
@@ -1792,8 +1819,11 @@
           const cloudData = snapshot.val();
           if (cloudData) {
             normalizeState(cloudData);
-            localStorage.setItem(PIN_KEY, appState.pin);
+            localStorage.setItem(PINS_KEY, JSON.stringify(appState.pins));
+            localStorage.setItem(PROFILE_NAMES_KEY, JSON.stringify(appState.profileNames));
+            localStorage.setItem(PIN_KEY, getMasterPin());
             localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+            syncProfileSelectOptions();
             const opInput = document.getElementById("operatingDateInput");
             if (opInput) opInput.value = appState.operatingDate;
             renderAll();
@@ -1840,15 +1870,14 @@
       appState = {
         pins: savedPins,
         profileNames: savedNames,
-        profileNames: savedNames,
         currentUser: activeUsr,
         operatingDate: new Date().toISOString().split("T")[0],
         loans: [
-          { id: "LN-101", txnId: "TXN-261001-1011", date: "2026-10-01", schedule: "WEEKLY_7D_3D_GRACE", borrower: "khaleb", phone: "9494923010", principal: 60000, agreedDue: 70000, mode: "Cash" },
-          { id: "LN-102", txnId: "TXN-261010-1022", date: "2026-10-10", schedule: "WEEKLY_7D_3D_GRACE", borrower: "Anand Traders", phone: "9848012345", principal: 30000, agreedDue: 35000, mode: "UPI" },
-          { id: "LN-103", txnId: "TXN-261020-1033", date: "2026-10-20", schedule: "WEEKLY_7D_3D_GRACE", borrower: "M. Venkatesh", phone: "9440198765", principal: 15000, agreedDue: 17500, mode: "Cash" },
-          { id: "LN-104", txnId: "TXN-261101-1044", date: "2026-11-01", schedule: "WEEKLY_7D_3D_GRACE", borrower: "P. Lakshmi", phone: "9123456789", principal: 25000, agreedDue: 28000, mode: "Bank" },
-          { id: "LN-105", txnId: "TXN-260701-1055", date: "2026-07-01", schedule: "WEEKLY_7D_3D_GRACE", borrower: "K. Mohan Rao", phone: "9988776655", principal: 10000, agreedDue: 12000, mode: "Cash" }
+          { id: "LN-101", txnId: "TXN-261001-1011", date: "2026-10-01", schedule: "WEEKLY_7D_3D_GRACE", borrower: "khaleb", phone: "9494923010", principal: 60000, agreedDue: 70000, mode: "Cash", user: activeUsr },
+          { id: "LN-102", txnId: "TXN-261010-1022", date: "2026-10-10", schedule: "WEEKLY_7D_3D_GRACE", borrower: "Anand Traders", phone: "9848012345", principal: 30000, agreedDue: 35000, mode: "UPI", user: activeUsr },
+          { id: "LN-103", txnId: "TXN-261020-1033", date: "2026-10-20", schedule: "WEEKLY_7D_3D_GRACE", borrower: "M. Venkatesh", phone: "9440198765", principal: 15000, agreedDue: 17500, mode: "Cash", user: activeUsr },
+          { id: "LN-104", txnId: "TXN-261101-1044", date: "2026-11-01", schedule: "WEEKLY_7D_3D_GRACE", borrower: "P. Lakshmi", phone: "9123456789", principal: 25000, agreedDue: 28000, mode: "Bank", user: activeUsr },
+          { id: "LN-105", txnId: "TXN-260701-1055", date: "2026-07-01", schedule: "WEEKLY_7D_3D_GRACE", borrower: "K. Mohan Rao", phone: "9988776655", principal: 10000, agreedDue: 12000, mode: "Cash", user: activeUsr }
         ],
         payments: [
           { id: "REC-501", txnId: "TXN-261104-5011", loanId: "LN-101", date: "2026-11-04", amount: 7000, mode: "Cash", notes: "Week 1 installment" },
@@ -1858,8 +1887,8 @@
           { id: "REC-505", txnId: "TXN-261102-5055", loanId: "LN-103", date: "2026-11-02", amount: 3500, mode: "Cash", notes: "Week 1" }
         ],
         vouchers: [
-          { id: "VCH-1001", txnId: "TXN-260925-9001", type: "INFLOW", date: "2026-09-25", category: "Capital Injection", amount: 150000, mode: "Bank", counterparty: "owner", notes: "Initial float capital" },
-          { id: "VCH-1002", txnId: "TXN-261031-9002", type: "OUTFLOW", date: "2026-10-31", category: "Operating Expense", amount: 3500, mode: "Cash", counterparty: "Office Supplies", notes: "Stationery" }
+          { id: "VCH-1001", txnId: "TXN-260925-9001", type: "INFLOW", date: "2026-09-25", category: "Capital Injection", amount: 150000, mode: "Bank", counterparty: "owner", notes: "Initial float capital", user: activeUsr },
+          { id: "VCH-1002", txnId: "TXN-261031-9002", type: "OUTFLOW", date: "2026-10-31", category: "Operating Expense", amount: 3500, mode: "Cash", counterparty: "Office Supplies", notes: "Stationery", user: activeUsr }
         ]
       };
       saveState();
@@ -3411,8 +3440,11 @@
           const cloudData = snapshot.val();
           if (cloudData) {
             normalizeState(cloudData);
-            localStorage.setItem(PIN_KEY, appState.pin);
+            localStorage.setItem(PINS_KEY, JSON.stringify(appState.pins));
+            localStorage.setItem(PROFILE_NAMES_KEY, JSON.stringify(appState.profileNames));
+            localStorage.setItem(PIN_KEY, getMasterPin());
             localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+            syncProfileSelectOptions();
           }
           const opInput = document.getElementById("operatingDateInput");
           if (opInput) opInput.value = appState.operatingDate;
